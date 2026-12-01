@@ -15,6 +15,8 @@ import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /** 테스트용 화면: 대화(핸들) 고르기 → 텍스트 입력 → 보내기, 아래에 메시지/로그 표시 */
 class MainActivity : Activity() {
@@ -34,8 +36,15 @@ class MainActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 3, pad, pad)
+            setPadding(pad, pad, pad, pad)
         }
+
+        root.addView(TextView(this).apply {
+            text = "DM 핸들 테스트"
+            textSize = 22f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, 0, 0, pad)
+        })
 
         permText = TextView(this)
         root.addView(permText)
@@ -68,7 +77,16 @@ class MainActivity : Activity() {
         logText = TextView(this).apply { textSize = 12f }
         root.addView(logText)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        val scroll = ScrollView(this).apply { addView(root) }
+        // 안드로이드 15+ edge-to-edge: 상단바/하단바/키보드 영역만큼 여백
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val b = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(b.left, b.top, b.right, b.bottom)
+            insets
+        }
+        setContentView(scroll)
     }
 
     override fun onResume() {

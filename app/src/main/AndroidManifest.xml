@@ -9,7 +9,7 @@
     <application
         android:allowBackup="false"
         android:label="DM 핸들 테스트"
-        android:theme="@android:style/Theme.DeviceDefault.Light">
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
