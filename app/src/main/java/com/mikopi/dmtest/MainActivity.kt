@@ -117,6 +117,7 @@ class MainActivity : Activity() {
 
         // 대화 목록
         convGroup.setOnCheckedChangeListener(null)
+        convGroup.clearCheck() // 이전 선택 id가 남아있으면 새 버튼 체크가 바로 풀리는 버그 방지
         convGroup.removeAllViews()
         for (h in ReplyStore.handles.values.sortedByDescending { it.capturedAt }) {
             val status = if (h.removedAt == null) "알림 있음"
@@ -127,7 +128,9 @@ class MainActivity : Activity() {
                 text = "${h.title}  ·  핸들 ${ReplyStore.time(h.capturedAt)}  ·  $status"
             }
             convGroup.addView(rb)
-            if (h.convKey == selectedKey) rb.isChecked = true
+        }
+        selectedKey?.let { key ->
+            if (ReplyStore.handles.containsKey(key)) convGroup.check(key.hashCode())
         }
         convGroup.setOnCheckedChangeListener { g, id ->
             selectedKey = g.findViewById<RadioButton>(id)?.tag as? String
