@@ -46,7 +46,7 @@ object Notifier {
         if (isGroup) style.setConversationTitle(title).setGroupConversation(true)
         for (m in msgs) {
             val p = if (m.outgoing) null else Person.Builder().setName(m.sender).build()
-            style.addMessage(m.text, m.time, p)
+            style.addMessage(m.text.ifEmpty { "📷 사진" }, m.time, p)
         }
 
         val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0

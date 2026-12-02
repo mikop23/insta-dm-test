@@ -12,8 +12,8 @@ android {
         applicationId = "com.mikopi.dmtest"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2-dump"
+        versionCode = 5
+        versionName = "1.3"
     }
 
     // 빌드마다 같은 키로 서명 → 지우지 않고 업데이트 설치 가능

@@ -25,9 +25,10 @@ data class Message(
     val text: String,
     val time: Long,
     val outgoing: Boolean,
+    val media: String? = null, // 저장된 미리보기 이미지 경로
 )
 
-private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "dm.db", null, 1) {
+private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "dm.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE conv(
@@ -45,12 +46,15 @@ private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "dm.db", null, 1) {
                 text TEXT NOT NULL,
                 time INTEGER NOT NULL,
                 outgoing INTEGER NOT NULL,
-                dedup TEXT UNIQUE)"""
+                dedup TEXT UNIQUE,
+                media TEXT)"""
         )
         db.execSQL("CREATE INDEX msg_conv ON msg(conv_key, time)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE msg ADD COLUMN media TEXT")
+    }
 }
 
 /** 대화/메시지 저장소. 바뀔 때마다 version이 올라가고, 화면은 그걸 보고 다시 읽음. */
@@ -76,9 +80,28 @@ object Repo {
         val junk = "title LIKE '%전송 중%' OR title LIKE '%업로드 중%'"
         w.execSQL("DELETE FROM msg WHERE conv_key IN (SELECT key FROM conv WHERE $junk)")
         w.execSQL("DELETE FROM conv WHERE $junk")
+        // 예전 버전에서 저장된 빈 말풍선 지우기
+        val blank = mutableListOf<Long>()
+        w.rawQuery("SELECT id, text FROM msg WHERE media IS NULL", null).use { c ->
+            while (c.moveToNext()) if (cleanText(c.getString(1)).isEmpty()) blank += c.getLong(0)
+        }
+        blank.forEach { w.execSQL("DELETE FROM msg WHERE id=?", arrayOf(it)) }
     }
 
+    /** 눈에 안 보이는 문자(제로폭 공백 등)까지 제거 */
+    fun cleanText(s: String?): String =
+        (s ?: "").replace(Regex("[\\u200B-\\u200D\\uFEFF\\u2060\\uFFFC]"), "").trim()
+
+    fun incomingDedup(key: String, sender: String, text: String, time: Long, hasMedia: Boolean) =
+        "in|$key|$sender|$time|$text" + if (hasMedia) "|img" else ""
+
+    fun hasMsg(dedup: String): Boolean =
+        DatabaseUtils.longForQuery(w, "SELECT COUNT(*) FROM msg WHERE dedup=?", arrayOf(dedup)) > 0
+
     fun deleteConv(key: String) {
+        w.rawQuery("SELECT media FROM msg WHERE conv_key=? AND media IS NOT NULL", arrayOf(key)).use { c ->
+            while (c.moveToNext()) java.io.File(c.getString(0)).delete()
+        }
         w.execSQL("DELETE FROM msg WHERE conv_key=?", arrayOf(key))
         w.execSQL("DELETE FROM conv WHERE key=?", arrayOf(key))
         bump()
@@ -94,14 +117,15 @@ object Repo {
     }
 
     /** 받은 메시지 저장. 이미 있던 메시지면 false (알림 갱신 때 같은 메시지가 또 옴) */
-    fun addIncoming(key: String, sender: String, text: String, time: Long): Boolean {
+    fun addIncoming(key: String, sender: String, text: String, time: Long, media: String? = null): Boolean {
         val cv = ContentValues().apply {
             put("conv_key", key); put("sender", sender); put("text", text)
             put("time", time); put("outgoing", 0)
-            put("dedup", "in|$key|$sender|$time|$text")
+            put("dedup", incomingDedup(key, sender, text, time, media != null))
+            if (media != null) put("media", media)
         }
         if (w.insertWithOnConflict("msg", null, cv, SQLiteDatabase.CONFLICT_IGNORE) == -1L) return false
-        updateLast(key, text, time)
+        updateLast(key, text.ifEmpty { "📷 사진" }, time)
         if (openConv != key) w.execSQL("UPDATE conv SET unread=unread+1 WHERE key=?", arrayOf(key))
         bump()
         return true
@@ -153,13 +177,16 @@ object Repo {
 
     fun messages(key: String, limit: Int = 1000): List<Message> =
         w.rawQuery(
-            """SELECT * FROM (SELECT id, conv_key, sender, text, time, outgoing FROM msg
+            """SELECT * FROM (SELECT id, conv_key, sender, text, time, outgoing, media FROM msg
                WHERE conv_key=? ORDER BY time DESC, id DESC LIMIT $limit) ORDER BY time, id""",
             arrayOf(key)
         ).use { c ->
             buildList {
                 while (c.moveToNext()) add(
-                    Message(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5) == 1)
+                    Message(
+                        c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4),
+                        c.getInt(5) == 1, c.getString(6),
+                    )
                 )
             }
         }

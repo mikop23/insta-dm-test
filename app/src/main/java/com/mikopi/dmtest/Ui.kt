@@ -2,6 +2,7 @@ package com.mikopi.dmtest
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -320,7 +322,8 @@ private fun Bubble(m: Message, showSender: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 8.dp, bottom = 2.dp),
             )
-            Surface(
+            if (m.media != null) MediaThumb(m.media)
+            if (m.text.isNotEmpty()) Surface(
                 color = if (m.outgoing) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.surfaceVariant,
                 contentColor = if (m.outgoing) MaterialTheme.colorScheme.onPrimary
@@ -391,5 +394,38 @@ fun DumpScreen(version: Int, onBack: () -> Unit, onShare: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun MediaThumb(path: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val bmp by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, o)
+            var sample = 1
+            while (o.outWidth / sample > 800) sample *= 2
+            android.graphics.BitmapFactory.decodeFile(
+                path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            )
+        }
+    }
+    bmp?.let {
+        androidx.compose.foundation.Image(
+            bitmap = it.asImageBitmap(),
+            contentDescription = "미리보기",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier
+                .width(200.dp)
+                .height((200f * it.height / it.width.coerceAtLeast(1)).coerceIn(80f, 360f).dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = {
+                    // 탭하면 인스타 열기 (릴스/게시물은 인스타에서 봐야 함)
+                    ctx.packageManager.getLaunchIntentForPackage(IG_PACKAGE)?.let { i -> ctx.startActivity(i) }
+                }),
+        )
+        Spacer(Modifier.height(4.dp))
     }
 }

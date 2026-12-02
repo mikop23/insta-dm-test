@@ -7,6 +7,25 @@ import androidx.core.app.NotificationCompat
 
 const val IG_PACKAGE = "com.instagram.android"
 
+private data class Incoming(val sender: String, val text: String, val time: Long, val media: String? = null)
+
+/** 알림에 붙은 미리보기 이미지를 앱 저장소로 복사. 권한 없으면 null */
+object MediaSaver {
+    fun save(ctx: android.content.Context, uri: android.net.Uri, id: String): String? = try {
+        val dir = java.io.File(ctx.filesDir, "media").apply { mkdirs() }
+        val f = java.io.File(dir, "${id.hashCode().toUInt()}.img")
+        if (!f.exists()) {
+            val ok = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                f.outputStream().use { input.copyTo(it) }
+                true
+            } ?: false
+            if (!ok) null else f.absolutePath
+        } else f.absolutePath
+    } catch (e: Exception) {
+        null
+    }
+}
+
 class DmListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
@@ -43,35 +62,49 @@ class DmListenerService : NotificationListenerService() {
         val style = styleCheck
         val styleSelf = style?.user?.name?.toString()
         val knownTitle = Repo.title(convKey)
-        val incoming = mutableListOf<Triple<String, String, Long>>() // 보낸사람, 내용, 시각
+        val incoming = mutableListOf<Incoming>()
 
         if (style != null) {
             for (m in style.messages) {
-                val text = m.text?.toString() ?: continue
+                val text = Repo.cleanText(m.text?.toString())
                 val sender = m.person?.name?.toString()
                 if (sender == null || sender == styleSelf || sender == prefs.selfName) continue
+
+                // 릴스/게시물/사진 미리보기: 텍스트 없이 이미지만 들어옴
+                val uri = m.dataUri
+                if (uri != null && m.dataMimeType?.startsWith("image/") == true) {
+                    val dedup = Repo.incomingDedup(convKey, sender, text, m.timestamp, true)
+                    if (Repo.hasMsg(dedup)) continue
+                    val path = MediaSaver.save(this, uri, dedup)
+                    // 이미지를 못 읽으면 빈 말풍선 대신 그냥 건너뜀 ('릴스를 보냈습니다' 문구가 따로 옴)
+                    if (path != null) incoming += Incoming(sender, text, m.timestamp, path)
+                    else if (text.isNotEmpty()) incoming += Incoming(sender, text, m.timestamp)
+                    continue
+                }
+                if (text.isEmpty()) continue // 빈 말풍선 방지
+
                 if (ReplySender.consumeEcho(convKey, text)) {
                     // 방금 내가 보낸 거랑 같은 내용 → 에코. 상대 이름이 아니면 '내 이름'으로 학습
                     if (sender != knownTitle) prefs.selfName = sender
                     continue
                 }
-                incoming += Triple(sender, text, m.timestamp)
+                incoming += Incoming(sender, text, m.timestamp)
             }
         } else {
-            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            if (text != null && notifTitle != null && notifTitle != prefs.selfName) {
-                if (!ReplySender.consumeEcho(convKey, text)) incoming += Triple(notifTitle, text, sbn.postTime)
+            val text = Repo.cleanText(extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
+            if (text.isNotEmpty() && notifTitle != null && notifTitle != prefs.selfName) {
+                if (!ReplySender.consumeEcho(convKey, text)) incoming += Incoming(notifTitle, text, sbn.postTime)
             }
         }
 
         // 3) 대화방 제목: 그룹이면 그룹 이름, 1:1이면 상대 이름. 에코만 온 알림이면 기존 제목 유지
         val title = style?.conversationTitle?.toString()
-            ?: incoming.lastOrNull()?.first
+            ?: incoming.lastOrNull()?.sender
             ?: if (knownTitle == null) notifTitle else null
         Repo.upsertConv(convKey, title)
 
         var added = 0
-        for ((s, t, time) in incoming) if (Repo.addIncoming(convKey, s, t, time)) added++
+        for (m in incoming) if (Repo.addIncoming(convKey, m.sender, m.text, m.time, m.media)) added++
 
         // 4) 새 메시지면 내 앱 알림 (그 대화방 보고 있으면 생략)
         if (added > 0 && Repo.openConv != convKey) Notifier.show(this, convKey, silent = false)
