@@ -1,0 +1,150 @@
+package com.mikopi.dmtest
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+data class Conversation(
+    val key: String,
+    val title: String,
+    val lastText: String?,
+    val lastTime: Long,
+    val unread: Int,
+)
+
+data class Message(
+    val id: Long,
+    val convKey: String,
+    val sender: String,
+    val text: String,
+    val time: Long,
+    val outgoing: Boolean,
+)
+
+private class Db(ctx: Context) : SQLiteOpenHelper(ctx, "dm.db", null, 1) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE conv(
+                key TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                last_text TEXT,
+                last_time INTEGER NOT NULL DEFAULT 0,
+                unread INTEGER NOT NULL DEFAULT 0)"""
+        )
+        db.execSQL(
+            """CREATE TABLE msg(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conv_key TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                text TEXT NOT NULL,
+                time INTEGER NOT NULL,
+                outgoing INTEGER NOT NULL,
+                dedup TEXT UNIQUE)"""
+        )
+        db.execSQL("CREATE INDEX msg_conv ON msg(conv_key, time)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+}
+
+/** 대화/메시지 저장소. 바뀔 때마다 version이 올라가고, 화면은 그걸 보고 다시 읽음. */
+object Repo {
+    private var db: Db? = null
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    /** 지금 화면에 열려 있는 대화 (그 대화는 안읽음 카운트/알림 안 함) */
+    @Volatile
+    var openConv: String? = null
+
+    @Synchronized
+    fun init(ctx: Context) {
+        if (db == null) db = Db(ctx.applicationContext)
+    }
+
+    private val w: SQLiteDatabase get() = db!!.writableDatabase
+
+    fun bump() = _version.update { it + 1 }
+
+    fun upsertConv(key: String, title: String?) {
+        w.execSQL("INSERT OR IGNORE INTO conv(key, title) VALUES(?, ?)", arrayOf(key, title ?: "알 수 없음"))
+        if (title != null) w.execSQL("UPDATE conv SET title=? WHERE key=?", arrayOf(title, key))
+    }
+
+    /** 받은 메시지 저장. 이미 있던 메시지면 false (알림 갱신 때 같은 메시지가 또 옴) */
+    fun addIncoming(key: String, sender: String, text: String, time: Long): Boolean {
+        val cv = ContentValues().apply {
+            put("conv_key", key); put("sender", sender); put("text", text)
+            put("time", time); put("outgoing", 0)
+            put("dedup", "in|$key|$sender|$time|$text")
+        }
+        if (w.insertWithOnConflict("msg", null, cv, SQLiteDatabase.CONFLICT_IGNORE) == -1L) return false
+        updateLast(key, text, time)
+        if (openConv != key) w.execSQL("UPDATE conv SET unread=unread+1 WHERE key=?", arrayOf(key))
+        bump()
+        return true
+    }
+
+    fun addOutgoing(key: String, text: String, time: Long) {
+        val cv = ContentValues().apply {
+            put("conv_key", key); put("sender", "나"); put("text", text)
+            put("time", time); put("outgoing", 1)
+            put("dedup", "out|$key|$time|$text")
+        }
+        w.insertWithOnConflict("msg", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+        updateLast(key, text, time)
+        bump()
+    }
+
+    private fun updateLast(key: String, text: String, time: Long) {
+        w.execSQL(
+            "UPDATE conv SET last_text=?, last_time=? WHERE key=? AND last_time<=?",
+            arrayOf<Any>(text, time, key, time)
+        )
+    }
+
+    fun markRead(key: String) {
+        val unread = DatabaseUtils.longForQuery(
+            w, "SELECT COALESCE((SELECT unread FROM conv WHERE key=?), 0)", arrayOf(key)
+        )
+        if (unread > 0) {
+            w.execSQL("UPDATE conv SET unread=0 WHERE key=?", arrayOf(key))
+            bump()
+        }
+    }
+
+    fun title(key: String): String? =
+        w.rawQuery("SELECT title FROM conv WHERE key=?", arrayOf(key)).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+
+    fun conversations(): List<Conversation> =
+        w.rawQuery(
+            "SELECT key, title, last_text, last_time, unread FROM conv ORDER BY last_time DESC", null
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(
+                    Conversation(c.getString(0), c.getString(1), c.getString(2), c.getLong(3), c.getInt(4))
+                )
+            }
+        }
+
+    fun messages(key: String, limit: Int = 1000): List<Message> =
+        w.rawQuery(
+            """SELECT * FROM (SELECT id, conv_key, sender, text, time, outgoing FROM msg
+               WHERE conv_key=? ORDER BY time DESC, id DESC LIMIT $limit) ORDER BY time, id""",
+            arrayOf(key)
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(
+                    Message(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4), c.getInt(5) == 1)
+                )
+            }
+        }
+}

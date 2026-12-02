@@ -1,19 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 인스타 앱 열기(대비책)용 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- 대비책(인스타 열기)용 -->
     <queries>
         <package android:name="com.instagram.android" />
     </queries>
 
     <application
         android:allowBackup="false"
-        android:label="DM 핸들 테스트"
-        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        android:label="DM"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -23,12 +26,16 @@
 
         <service
             android:name=".DmListenerService"
-            android:label="DM 핸들 테스트"
+            android:label="DM"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".ReplyReceiver"
+            android:exported="false" />
     </application>
 </manifest>
