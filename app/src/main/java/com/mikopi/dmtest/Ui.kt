@@ -1,7 +1,8 @@
 package com.mikopi.dmtest
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -81,6 +84,7 @@ fun ConversationListScreen(
     onOpen: (String) -> Unit,
 ) {
     val convs = remember(version) { Repo.conversations() }
+    var toDelete by remember { mutableStateOf<Conversation?>(null) }
     Scaffold(topBar = { TopAppBar(title = { Text("DM", fontWeight = FontWeight.Bold) }) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (!listenerOn) item {
@@ -122,9 +126,26 @@ fun ConversationListScreen(
                 )
             }
             items(convs, key = { it.key }) { c ->
-                ConversationRow(c, canReply = Handles.get(c.key) != null, onClick = { onOpen(c.key) })
+                ConversationRow(
+                    c,
+                    canReply = Handles.get(c.key) != null,
+                    onClick = { onOpen(c.key) },
+                    onLongClick = { toDelete = c },
+                )
             }
         }
+    }
+
+    toDelete?.let { c ->
+        AlertDialog(
+            onDismissRequest = { toDelete = null },
+            title = { Text("대화방 삭제") },
+            text = { Text("'${c.title}' 대화 기록을 이 앱에서 지울까? (인스타 DM은 그대로야)") },
+            confirmButton = {
+                TextButton(onClick = { Repo.deleteConv(c.key); toDelete = null }) { Text("삭제") }
+            },
+            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("취소") } },
+        )
     }
 }
 
@@ -143,10 +164,11 @@ private fun Avatar(name: String, size: Int = 52) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConversationRow(c: Conversation, canReply: Boolean, onClick: () -> Unit) {
+private fun ConversationRow(c: Conversation, canReply: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(c.title)

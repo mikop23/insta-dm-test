@@ -18,8 +18,13 @@ class DmListenerService : NotificationListenerService() {
         Repo.init(applicationContext)
         val n = sbn.notification
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        // '메시지 전송 중… / 미디어 업로드 중…' 같은 진행 알림은 DM 아님
+        if (n.flags and Notification.FLAG_ONGOING_EVENT != 0) return
 
         val extras = n.extras
+        if (extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 ||
+            extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        ) return
         val notifTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         // 대화방 구분: 인스타가 주는 대화방 ID(shortcutId). 없으면 제목으로.
         val convKey = n.shortcutId ?: "title:${notifTitle ?: return}"
@@ -28,11 +33,14 @@ class DmListenerService : NotificationListenerService() {
         val replyAction = n.actions?.firstOrNull { a ->
             a.remoteInputs?.any { it.allowFreeFormInput } == true
         }
+        val styleCheck = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        // 메시지 형식도 아니고 답장 버튼도 없으면 DM 알림이 아님 (전송 상태, 시스템 알림 등)
+        if (styleCheck == null && replyAction == null) return
         if (replyAction != null) Handles.put(convKey, ReplyHandle(replyAction, sbn.key))
 
         // 2) 받은 메시지만 골라내기 (내 메시지/에코는 버림)
         val prefs = AppPrefs(this)
-        val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
+        val style = styleCheck
         val styleSelf = style?.user?.name?.toString()
         val knownTitle = Repo.title(convKey)
         val incoming = mutableListOf<Triple<String, String, Long>>() // 보낸사람, 내용, 시각

@@ -65,7 +65,23 @@ object Repo {
 
     @Synchronized
     fun init(ctx: Context) {
-        if (db == null) db = Db(ctx.applicationContext)
+        if (db == null) {
+            db = Db(ctx.applicationContext)
+            cleanupJunk()
+        }
+    }
+
+    /** 예전 버전에서 잘못 잡힌 '전송 중/업로드 중' 대화방 정리 */
+    private fun cleanupJunk() {
+        val junk = "title LIKE '%전송 중%' OR title LIKE '%업로드 중%'"
+        w.execSQL("DELETE FROM msg WHERE conv_key IN (SELECT key FROM conv WHERE $junk)")
+        w.execSQL("DELETE FROM conv WHERE $junk")
+    }
+
+    fun deleteConv(key: String) {
+        w.execSQL("DELETE FROM msg WHERE conv_key=?", arrayOf(key))
+        w.execSQL("DELETE FROM conv WHERE key=?", arrayOf(key))
+        bump()
     }
 
     private val w: SQLiteDatabase get() = db!!.writableDatabase
