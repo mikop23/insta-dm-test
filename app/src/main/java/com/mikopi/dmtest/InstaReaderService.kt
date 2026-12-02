@@ -31,13 +31,16 @@ class InstaReaderService : AccessibilityService() {
     }
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val run = Runnable { scan() }
+    private var pendingSince = 0L
+    private val run = Runnable { pendingSince = 0L; scan() }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName?.toString() != IG_PACKAGE) return
-        // 화면이 멈춘 뒤 0.7초 후에 한 번만 읽기 (스크롤/로딩 중엔 안 읽음)
+        val now = System.currentTimeMillis()
+        if (pendingSince == 0L) pendingSince = now
         handler.removeCallbacks(run)
-        handler.postDelayed(run, 700)
+        // 화면이 0.7초 멈추면 읽기. 릴스 재생/입력중 표시처럼 계속 바뀌는 화면이면 최대 2초마다 강제로 읽기
+        if (now - pendingSince >= 2000) handler.post(run) else handler.postDelayed(run, 700)
     }
 
     private fun scan() {
