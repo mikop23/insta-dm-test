@@ -376,6 +376,13 @@ fun DumpScreen(version: Int, onBack: () -> Unit, onShare: (String) -> Unit) {
                     }
                 }
             }
+            val syncLog = remember(version) { ScreenSync.log.toList() }
+            Text("동기화 로그", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp))
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                if (syncLog.isEmpty()) Text("(아직 없음)", fontSize = 12.sp)
+                syncLog.take(8).forEach { Text(it, fontSize = 11.sp) }
+            }
+            HorizontalDivider()
             if (cur == null) {
                 Text(
                     "아직 덤프가 없어.\n인스타에서 DM 대화방을 열고 메시지가 보이는 상태로 잠깐 있다가 돌아와.",

@@ -27,10 +27,22 @@ object ScreenSync {
 
     data class Item(val outgoing: Boolean, val text: String, val top: Int, val comparable: Boolean)
 
+    /** 디버깅용: 최근 동기화 결과 */
+    val log = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private fun note(msg: String) {
+        val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.KOREA).format(java.util.Date())
+        if (log.firstOrNull()?.substringAfter(' ') == msg) return
+        log.add(0, "$t $msg")
+        while (log.size > 30) log.removeAt(log.size - 1)
+        Repo.bump()
+    }
+
     fun process(ctx: Context, root: AccessibilityNodeInfo) {
         val list = root.findAccessibilityNodeInfosByViewId(P + "message_list").firstOrNull() ?: return
-        val title = root.findAccessibilityNodeInfosByViewId(P + "header_title").firstOrNull()
-            ?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val titleNode = root.findAccessibilityNodeInfosByViewId(P + "header_title").firstOrNull()
+        val title = (titleNode?.text ?: titleNode?.contentDescription)
+            ?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        if (title == null) { note("❌ 대화방 이름(header_title) 못 찾음"); return }
 
         val rootRect = Rect().also { root.getBoundsInScreen(it) }
         val listRect = Rect().also { list.getBoundsInScreen(it) }
@@ -90,17 +102,25 @@ object ScreenSync {
             for (i in 0 until n.childCount) walk(n.getChild(i))
         }
         walk(list)
-        if (items.isEmpty()) return
+        if (items.isEmpty()) { note("❌ [$title] 메시지 0개 읽힘 (위치 판정 실패?) 화면폭=$w"); return }
 
         // 맨 아래(최신)를 보고 있을 때만
         val atBottom = seenState || maxBottom >= listRect.bottom - 200
-        if (!atBottom) return
+        if (!atBottom) {
+            note("⏸ [$title] 맨 아래 아님 (마지막=$maxBottom, 목록끝=${listRect.bottom}) → 건너뜀")
+            return
+        }
 
         items.sortBy { it.top }
         Repo.init(ctx)
-        val key = Repo.findKeyByTitle(title) ?: "title:$title".also { Repo.upsertConv(it, title) }
+        val found = Repo.findKeyByTitle(title)
+        val key = found ?: "title:$title".also { Repo.upsertConv(it, title) }
 
         val newOnes = findNew(items, Repo.messages(key, limit = 40))
+        val summary = items.joinToString(" / ") { (if (it.outgoing) "나:" else "상대:") + it.text.take(10) }
+        note(
+            "✅ [$title] ${if (found == null) "새 대화방" else "기존 대화방"} · 화면 ${items.size}개 · 새로 ${newOnes.size}개\n   화면: $summary"
+        )
         if (newOnes.isEmpty()) return
         val base = System.currentTimeMillis()
         newOnes.forEachIndexed { i, it ->
