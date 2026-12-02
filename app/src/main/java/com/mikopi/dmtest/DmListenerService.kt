@@ -102,6 +102,10 @@ class DmListenerService : NotificationListenerService() {
             ?: incoming.lastOrNull()?.sender
             ?: if (knownTitle == null) notifTitle else null
         Repo.upsertConv(convKey, title)
+        // 인스타 화면 읽기로 먼저 생긴 임시 대화방이 있으면 합치기
+        if (title != null && !convKey.startsWith("title:") && Repo.title("title:$title") != null) {
+            Repo.mergeConv("title:$title", convKey)
+        }
 
         var added = 0
         for (m in incoming) if (Repo.addIncoming(convKey, m.sender, m.text, m.time, m.media)) added++

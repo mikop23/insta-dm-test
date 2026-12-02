@@ -30,16 +30,28 @@ class InstaReaderService : AccessibilityService() {
         private const val MAX_LINES = 1500
     }
 
-    private var lastRun = 0L
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val run = Runnable { scan() }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.packageName?.toString() != IG_PACKAGE) return
-        val now = System.currentTimeMillis()
-        if (now - lastRun < 800) return // 너무 자주 덤프하지 않게
-        lastRun = now
+        // 화면이 멈춘 뒤 0.7초 후에 한 번만 읽기 (스크롤/로딩 중엔 안 읽음)
+        handler.removeCallbacks(run)
+        handler.postDelayed(run, 700)
+    }
 
+    private fun scan() {
         val root = rootInActiveWindow ?: return
         if (root.packageName?.toString() != IG_PACKAGE) return
+        try {
+            ScreenSync.process(applicationContext, root)
+        } catch (_: Exception) {
+        }
+        dump(root)
+    }
+
+    private fun dump(root: AccessibilityNodeInfo) {
+        val now = System.currentTimeMillis()
 
         val sb = StringBuilder()
         val time = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date(now))

@@ -149,6 +149,41 @@ object Repo {
         )
     }
 
+    /** 인스타 화면에서 읽은 메시지 저장 (인스타에서 이미 봤으니 안읽음 카운트 안 올림) */
+    fun addFromScreen(key: String, outgoing: Boolean, sender: String, text: String, time: Long) {
+        val cv = ContentValues().apply {
+            put("conv_key", key); put("sender", sender); put("text", text)
+            put("time", time); put("outgoing", if (outgoing) 1 else 0)
+            put("dedup", "scr|$key|$outgoing|$time|$text")
+        }
+        if (w.insertWithOnConflict("msg", null, cv, SQLiteDatabase.CONFLICT_IGNORE) == -1L) return
+        updateLast(key, text, time)
+        bump()
+    }
+
+    /** 제목으로 대화방 찾기 (인스타 대화방 ID로 만든 방 우선) */
+    fun findKeyByTitle(title: String): String? =
+        w.rawQuery(
+            "SELECT key FROM conv WHERE title=? ORDER BY (key LIKE 'title:%') ASC, last_time DESC LIMIT 1",
+            arrayOf(title)
+        ).use { if (it.moveToFirst()) it.getString(0) else null }
+
+    /** 화면에서 먼저 만든 임시 대화방(title:이름)을 진짜 대화방으로 합치기 */
+    fun mergeConv(from: String, to: String) {
+        if (from == to) return
+        w.execSQL("UPDATE msg SET conv_key=? WHERE conv_key=?", arrayOf(to, from))
+        w.execSQL("DELETE FROM conv WHERE key=?", arrayOf(from))
+        w.rawQuery(
+            "SELECT text, time, media FROM msg WHERE conv_key=? ORDER BY time DESC, id DESC LIMIT 1", arrayOf(to)
+        ).use {
+            if (it.moveToFirst()) {
+                val t = it.getString(0).ifEmpty { "📷 사진" }
+                w.execSQL("UPDATE conv SET last_text=?, last_time=? WHERE key=?", arrayOf<Any>(t, it.getLong(1), to))
+            }
+        }
+        bump()
+    }
+
     fun markRead(key: String) {
         val unread = DatabaseUtils.longForQuery(
             w, "SELECT COALESCE((SELECT unread FROM conv WHERE key=?), 0)", arrayOf(key)
