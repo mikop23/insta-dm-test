@@ -81,6 +81,9 @@ fun ConversationListScreen(
     hideIg: Boolean,
     onToggleHide: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
+    readerOn: Boolean,
+    onOpenA11y: () -> Unit,
+    onOpenDump: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val convs = remember(version) { Repo.conversations() }
@@ -115,6 +118,21 @@ fun ConversationListScreen(
                         )
                     }
                     Switch(checked = hideIg, onCheckedChange = onToggleHide)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("인스타 화면 읽기 (실험)", fontSize = 15.sp)
+                        Text(
+                            if (readerOn) "켜짐 · 인스타 대화방 열고 덤프 확인" else "꺼짐 · 접근성 설정에서 켜야 해",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onOpenA11y) { Text("설정") }
+                    TextButton(onClick = onOpenDump) { Text("덤프") }
                 }
                 HorizontalDivider()
             }
@@ -318,6 +336,60 @@ private fun Bubble(m: Message, showSender: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp),
             )
+        }
+    }
+}
+
+
+// ───────────── 덤프 확인 화면 ─────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DumpScreen(version: Int, onBack: () -> Unit, onShare: (String) -> Unit) {
+    val dumps = remember(version) { InstaReaderService.dumps.toList() }
+    var idx by remember { mutableStateOf(0) }
+    val cur = dumps.getOrNull(idx)
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로")
+                    }
+                },
+                title = { Text("인스타 화면 덤프") },
+                actions = { TextButton(onClick = { cur?.let(onShare) }, enabled = cur != null) { Text("공유") } },
+            )
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                dumps.forEachIndexed { i, d ->
+                    TextButton(onClick = { idx = i }) {
+                        Text(
+                            d.lineSequence().first().removePrefix("# 덤프 ").take(8),
+                            fontWeight = if (i == idx) FontWeight.Bold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+            if (cur == null) {
+                Text(
+                    "아직 덤프가 없어.\n인스타에서 DM 대화방을 열고 메시지가 보이는 상태로 잠깐 있다가 돌아와.",
+                    modifier = Modifier.padding(16.dp),
+                )
+            } else {
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+                    items(cur.lines()) { line ->
+                        Text(
+                            line,
+                            fontSize = 10.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
         }
     }
 }

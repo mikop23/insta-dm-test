@@ -34,6 +34,19 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".InstaReaderService"
+            android:label="DM - 인스타 화면 읽기"
+            android:exported="false"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/insta_reader" />
+        </service>
+
         <receiver
             android:name=".ReplyReceiver"
             android:exported="false" />

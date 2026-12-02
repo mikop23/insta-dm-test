@@ -29,6 +29,8 @@ class MainActivity : ComponentActivity() {
     private var openConv by mutableStateOf<String?>(null)
     private var listenerOn by mutableStateOf(false)
     private var hideIg by mutableStateOf(false)
+    private var readerOn by mutableStateOf(false)
+    private var showDump by mutableStateOf(false)
     private var isResumedNow = false
     private lateinit var prefs: AppPrefs
 
@@ -60,7 +62,10 @@ class MainActivity : ComponentActivity() {
                 val version by Repo.version.collectAsState()
                 val key = openConv
                 BackHandler(enabled = key != null) { open(null) }
-                if (key == null) {
+                BackHandler(enabled = showDump) { showDump = false }
+                if (showDump) {
+                    DumpScreen(version = version, onBack = { showDump = false }, onShare = { share(it) })
+                } else if (key == null) {
                     ConversationListScreen(
                         version = version,
                         listenerOn = listenerOn,
@@ -69,6 +74,9 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = {
                             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         },
+                        readerOn = readerOn,
+                        onOpenA11y = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                        onOpenDump = { showDump = true },
                         onOpen = { open(it) },
                     )
                 } else {
@@ -87,6 +95,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isResumedNow = true
         listenerOn = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        readerOn = InstaReaderService.isEnabled(this)
         syncOpen()
     }
 
@@ -119,6 +128,11 @@ class MainActivity : ComponentActivity() {
             SendResult.CANCELED -> fail(text, "인스타가 답장 버튼을 만료시켜서")
             SendResult.ERROR -> fail(text, "오류가 나서")
         }
+    }
+
+    private fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, "덤프 공유"))
     }
 
     private fun fail(text: String, why: String) {
